@@ -539,6 +539,9 @@ function historialHtml(){
 }
 
 const TABS=[['finanzas','Finanzas'],['resumen','Resumen'],['pedidos','Pedidos'],['chat','Chat'],['historial','Historial']];
+window.renameRestaurant=async()=>{const name=prompt('Nombre del restaurante',state.restaurant||'');
+  if(name===null)return;const clean=name.trim();if(!clean){alert('Escribe un nombre.');return;}
+  await api('/api/restaurant',{method:'POST',body:JSON.stringify({name:clean})});refresh();};
 window.goTab=(t)=>{tab=t;render();window.scrollTo({top:0});};
 function render(){
   $('restName').textContent=state.restaurant||'';
@@ -551,6 +554,7 @@ function render(){
         ${ICONS[id]}<span>${l}</span>${id==='pedidos'&&act?`<span class="badge">${act}</span>`:''}</button>`).join('')}
     </div>`;
     $('headerBtns').innerHTML=`
+      <button class="ghost" onclick="renameRestaurant()">Nombre</button>
       <button class="ghost" onclick="showMenu=!showMenu;if(showMenu)tab='pedidos';render()">Menú</button>
       <button class="primary" onclick="tab='pedidos';render();document.getElementById('nuevo-pedido')?.scrollIntoView({behavior:'smooth'})">＋ Nuevo pedido</button>
       <button class="ghost" onclick="logout()">Salir</button>`;
