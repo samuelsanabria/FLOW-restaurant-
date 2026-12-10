@@ -92,7 +92,17 @@ const server = http.createServer(async (req, res) => {
       .filter((o) => o.status !== 'cancelado')
       .reduce((s, o) => s + o.total_cents, 0);
     const expenses = db.expenses.filter((e) => e.expense_date === today);
-    return sendJson(res, 200, { restaurant: RESTAURANT.name, menu: db.menu, orders, sales_today_cents, expenses, messages: db.messages.slice(-100) });
+    return sendJson(res, 200, { restaurant: db.restaurantName || RESTAURANT.name, menu: db.menu, orders, sales_today_cents, expenses, messages: db.messages.slice(-100) });
+  }
+
+  // Cambiar el nombre del restaurante (gerente, desde Flow)
+  if (p === '/api/restaurant' && req.method === 'POST') {
+    const body = await readBody(req);
+    const name = String(body.name || '').trim().slice(0, 60);
+    if (!name) return sendJson(res, 400, { error: 'Falta el nombre' });
+    db.restaurantName = name;
+    saveDb(); broadcast();
+    return sendJson(res, 200, { restaurant: db.restaurantName });
   }
 
   // En vivo (SSE)
