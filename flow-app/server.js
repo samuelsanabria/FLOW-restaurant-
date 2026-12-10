@@ -50,6 +50,29 @@ function broadcast() {
   for (const res of clients) res.write('data: cambio\n\n');
 }
 
+// --- KPI de Google Sheets (Apps Script en la hoja) ---
+const KPI_TOKEN = 'dc2fe130d5ab18e8f78b09fa';
+let kpiCache = { at: 0, data: null };
+async function kpiFetch() {
+  if (!db.kpiUrl) return null;
+  if (Date.now() - kpiCache.at < 30000) return kpiCache.data;
+  try {
+    const r = await fetch(db.kpiUrl + (db.kpiUrl.includes('?') ? '&' : '?') + 'token=' + KPI_TOKEN);
+    const data = await r.json();
+    kpiCache = { at: Date.now(), data };
+    return data;
+  } catch { return kpiCache.data; }
+}
+function kpiPushSales() {
+  if (!db.kpiUrl) return;
+  const today = new Date().toISOString().slice(0, 10);
+  const sales_cents = db.orders.filter((o) => o.sale_date === today && o.status !== 'cancelado')
+    .reduce((sum, o) => sum + o.total_cents, 0);
+  fetch(db.kpiUrl, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ token: KPI_TOKEN, date: today, sales_cents }) })
+    .then(() => { kpiCache.at = 0; }).catch(() => {});
+}
+
 function sendJson(res, status, obj) {
   const body = JSON.stringify(obj);
   res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
@@ -92,7 +115,8 @@ const server = http.createServer(async (req, res) => {
       .filter((o) => o.status !== 'cancelado')
       .reduce((s, o) => s + o.total_cents, 0);
     const expenses = db.expenses.filter((e) => e.expense_date === today);
-    return sendJson(res, 200, { restaurant: db.restaurantName || RESTAURANT.name, menu: db.menu, orders, sales_today_cents, expenses, messages: db.messages.slice(-100) });
+    const kpi = await kpiFetch();
+    return sendJson(res, 200, { restaurant: db.restaurantName || RESTAURANT.name, menu: db.menu, orders, sales_today_cents, expenses, messages: db.messages.slice(-100), kpi, kpiConnected: !!db.kpiUrl });
   }
 
   // Cambiar el nombre del restaurante (gerente, desde Flow)
@@ -103,6 +127,16 @@ const server = http.createServer(async (req, res) => {
     db.restaurantName = name;
     saveDb(); broadcast();
     return sendJson(res, 200, { restaurant: db.restaurantName });
+  }
+
+  // Conectar la hoja KPI (gerente pega el enlace del Apps Script)
+  if (p === '/api/kpi-url' && req.method === 'POST') {
+    const body = await readBody(req);
+    const url = String(body.url || '').trim();
+    if (!url.startsWith('https://script.google.com/')) return sendJson(res, 400, { error: 'Enlace no válido' });
+    db.kpiUrl = url; kpiCache = { at: 0, data: null };
+    saveDb(); broadcast(); kpiPushSales();
+    return sendJson(res, 200, { ok: true });
   }
 
   // En vivo (SSE)
@@ -138,7 +172,7 @@ const server = http.createServer(async (req, res) => {
       sale_date: new Date().toISOString().slice(0, 10),
     };
     db.orders.push(order);
-    saveDb(); broadcast();
+    saveDb(); broadcast(); kpiPushSales();
     return sendJson(res, 201, order);
   }
 
@@ -151,7 +185,7 @@ const server = http.createServer(async (req, res) => {
     if (!['nuevo', 'preparando', 'listo', 'entregado', 'cancelado'].includes(body.status))
       return sendJson(res, 400, { error: 'Estado inválido' });
     order.status = body.status;
-    saveDb(); broadcast();
+    saveDb(); broadcast(); kpiPushSales();
     return sendJson(res, 200, order);
   }
 
