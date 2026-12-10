@@ -30,7 +30,7 @@ function loadDb() {
   try {
     db = JSON.parse(fs.readFileSync(DATA_FILE, 'utf8'));
   } catch {
-    db = { menu: SEED_MENU.map((m, i) => ({ id: i + 1, ...m })), orders: [], nextMenuId: SEED_MENU.length + 1, nextOrderId: 1 };
+    db = { menu: SEED_MENU.map((m, i) => ({ id: i + 1, ...m })), orders: [], expenses: [], messages: [], nextMenuId: SEED_MENU.length + 1, nextOrderId: 1, nextExpenseId: 1, nextMessageId: 1 };
     saveDb();
   }
 }
@@ -38,6 +38,11 @@ function saveDb() {
   fs.writeFileSync(DATA_FILE, JSON.stringify(db, null, 2));
 }
 loadDb();
+// Migración suave: bases viejas sin chat/gastos siguen funcionando.
+db.expenses = db.expenses || [];
+db.messages = db.messages || [];
+db.nextExpenseId = db.nextExpenseId || (db.expenses.reduce((m, e) => Math.max(m, e.id), 0) + 1);
+db.nextMessageId = db.nextMessageId || (db.messages.reduce((m, e) => Math.max(m, e.id), 0) + 1);
 
 // --- SSE: avisar a todas las pantallas cuando algo cambia ---
 const clients = new Set();
@@ -86,7 +91,8 @@ const server = http.createServer(async (req, res) => {
     const sales_today_cents = orders
       .filter((o) => o.status !== 'cancelado')
       .reduce((s, o) => s + o.total_cents, 0);
-    return sendJson(res, 200, { restaurant: RESTAURANT.name, menu: db.menu, orders, sales_today_cents });
+    const expenses = db.expenses.filter((e) => e.expense_date === today);
+    return sendJson(res, 200, { restaurant: RESTAURANT.name, menu: db.menu, orders, sales_today_cents, expenses, messages: db.messages.slice(-100) });
   }
 
   // En vivo (SSE)
@@ -106,7 +112,8 @@ const server = http.createServer(async (req, res) => {
       .map((it) => {
         const dish = db.menu.find((m) => m.id === it.menu_id);
         if (!dish) return null;
-        return { name: dish.name, price_cents: dish.price_cents, qty: Math.max(1, it.qty || 1), note: it.note || '' };
+        const mods = Array.isArray(it.mods) ? it.mods.filter((m) => m && m.text).map((m) => ({ kind: ['quitar','agregar','cambiar','nota'].includes(m.kind) ? m.kind : 'nota', text: String(m.text).slice(0, 80) })) : [];
+        return { name: dish.name, price_cents: dish.price_cents, qty: Math.max(1, it.qty || 1), note: it.note || '', mods };
       })
       .filter(Boolean);
     if (!items.length) return sendJson(res, 400, { error: 'Pedido sin platos' });
@@ -161,6 +168,39 @@ const server = http.createServer(async (req, res) => {
     db.menu = db.menu.filter((m) => m.id !== Number(menuMatch[1]));
     saveDb(); broadcast();
     return sendJson(res, 200, { ok: true });
+  }
+
+  // Gastos del día (Finanzas: food cost = ingredientes, labor = personal)
+  if (p === '/api/expenses' && req.method === 'POST') {
+    const body = await readBody(req);
+    const cats = ['ingredientes', 'labor', 'renta', 'servicios', 'marketing', 'otros'];
+    if (!cats.includes(body.category) || !(body.amount_cents > 0)) return sendJson(res, 400, { error: 'Gasto inválido' });
+    const expense = { id: db.nextExpenseId++, category: body.category, amount_cents: Math.round(body.amount_cents), note: String(body.note || '').slice(0, 80), expense_date: new Date().toISOString().slice(0, 10), created_at: new Date().toISOString() };
+    db.expenses.push(expense); saveDb(); broadcast();
+    return sendJson(res, 201, expense);
+  }
+  const expMatch = p.match(/^\/api\/expenses\/(\d+)$/);
+  if (expMatch && req.method === 'DELETE') {
+    db.expenses = db.expenses.filter((e) => e.id !== Number(expMatch[1]));
+    saveDb(); broadcast();
+    return sendJson(res, 200, { ok: true });
+  }
+
+  // Chat del equipo
+  if (p === '/api/messages' && req.method === 'POST') {
+    const body = await readBody(req);
+    const text = String(body.text || '').trim().slice(0, 1000);
+    if (!text) return sendJson(res, 400, { error: 'Mensaje vacío' });
+    const msg = { id: db.nextMessageId++, text, author: String(body.author || 'Equipo').slice(0, 40), audience: ['todos', 'cocina', 'sala'].includes(body.audience) ? body.audience : 'todos', pinned: !!body.pinned, created_at: new Date().toISOString() };
+    db.messages.push(msg); saveDb(); broadcast();
+    return sendJson(res, 201, msg);
+  }
+  const pinMatch = p.match(/^\/api\/messages\/(\d+)\/pin$/);
+  if (pinMatch && req.method === 'POST') {
+    const msg = db.messages.find((m) => m.id === Number(pinMatch[1]));
+    if (!msg) return sendJson(res, 404, { error: 'Mensaje no encontrado' });
+    msg.pinned = !msg.pinned; saveDb(); broadcast();
+    return sendJson(res, 200, msg);
   }
 
   return sendJson(res, 404, { error: 'Ruta no encontrada' });
