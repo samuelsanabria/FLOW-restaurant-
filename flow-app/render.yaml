@@ -1,0 +1,12 @@
+services:
+  - type: web
+    name: flow-app
+    runtime: node
+    plan: free
+    buildCommand: npm install
+    startCommand: npm start
+    envVars:
+      - key: FLOW_CODE
+        value: "4762"
+      - key: FLOW_RESTAURANT
+        value: Shy Bird

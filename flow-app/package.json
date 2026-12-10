@@ -1,0 +1,1 @@
+{"description":"Flow independiente: pedidos de meseros a cocina en vivo","engines":{"node":">=18"},"main":"server.js","name":"flow-app","scripts":{"start":"node server.js"},"version":"1.0.0"}

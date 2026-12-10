@@ -1,0 +1,42 @@
+{
+  "menu": [
+    {
+      "id": 1,
+      "name": "Smash Burger",
+      "price_cents": 1800
+    },
+    {
+      "id": 2,
+      "name": "Fries",
+      "price_cents": 700
+    },
+    {
+      "id": 3,
+      "name": "Ensalada",
+      "price_cents": 1750
+    },
+    {
+      "id": 4,
+      "name": "Caesar Wrap",
+      "price_cents": 2500
+    },
+    {
+      "id": 5,
+      "name": "Steak",
+      "price_cents": 2600
+    },
+    {
+      "id": 6,
+      "name": "Crème brûlée",
+      "price_cents": 1600
+    },
+    {
+      "id": 7,
+      "name": "Brownie",
+      "price_cents": 2200
+    }
+  ],
+  "orders": [],
+  "nextMenuId": 8,
+  "nextOrderId": 1
+}

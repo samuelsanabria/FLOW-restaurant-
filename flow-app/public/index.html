@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Flow</title>
+<style>
+  * { box-sizing: border-box; margin: 0; font-family: -apple-system, system-ui, sans-serif; }
+  body { background: #000; color: #f5f5f5; padding: 16px; max-width: 900px; margin: 0 auto; }
+  h1 { font-size: 22px; letter-spacing: .5px; }
+  h2 { font-size: 16px; margin: 20px 0 10px; color: #bbb; font-weight: 600; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  button { background: #1c1c1e; color: #f5f5f5; border: 1px solid #333; border-radius: 12px; padding: 12px 16px; font-size: 15px; cursor: pointer; }
+  button.on { background: #f5f5f5; color: #000; }
+  button.big { width: 100%; padding: 16px; font-size: 17px; font-weight: 600; }
+  input { background: #1c1c1e; color: #f5f5f5; border: 1px solid #333; border-radius: 12px; padding: 12px; font-size: 16px; }
+  .card { background: #111; border: 1px solid #2a2a2a; border-radius: 16px; padding: 14px; margin-bottom: 10px; }
+  .card.amarillo { background: #4a3d00; border-color: #e6c200; }
+  .card.rojo { background: #4a0000; border-color: #e63333; }
+  .mesa { font-size: 20px; font-weight: 700; }
+  .muted { color: #999; font-size: 13px; }
+  .dish { display: flex; justify-content: space-between; align-items: center; padding: 10px 0; border-bottom: 1px solid #222; }
+  .qty button { padding: 8px 14px; }
+  .hidden { display: none; }
+  #login { max-width: 360px; margin: 60px auto; display: grid; gap: 10px; }
+</style>
+</head>
+<body>
+
+<div id="login">
+  <h1>Flow</h1>
+  <p class="muted">Escribe el código del restaurante y elige tu rol.</p>
+  <input id="code" inputmode="numeric" placeholder="Código del restaurante">
+  <input id="name" placeholder="Tu nombre (mesero)">
+  <div class="row">
+    <button data-role="mesero">Mesero</button>
+    <button data-role="cocina">Cocina</button>
+    <button data-role="gerente">Gerente</button>
+  </div>
+  <button class="big" id="enter">Entrar</button>
+  <p class="muted" id="loginError"></p>
+</div>
+
+<div id="app" class="hidden">
+  <div class="row" style="justify-content:space-between">
+    <h1 id="title">Flow</h1>
+    <span class="muted" id="roleLabel"></span>
+  </div>
+
+  <!-- MESERO -->
+  <section id="view-mesero" class="hidden">
+    <h2>Nuevo pedido</h2>
+    <input id="table" placeholder="Mesa (ej. Mesa 4)" style="width:100%">
+    <div id="menuList"></div>
+    <button class="big" id="sendOrder" style="margin-top:14px">Mandar a cocina</button>
+    <h2>Listos para llevar</h2>
+    <div id="readyList"></div>
+  </section>
+
+  <!-- COCINA -->
+  <section id="view-cocina" class="hidden">
+    <h2>Pedidos en cocina</h2>
+    <div id="kitchenList"></div>
+  </section>
+
+  <!-- GERENTE -->
+  <section id="view-gerente" class="hidden">
+    <h2>Ventas del día</h2>
+    <div class="card"><span class="mesa" id="salesToday">$0</span></div>
+    <h2>Menú · platos y precios</h2>
+    <div id="managerMenu"></div>
+    <div class="row" style="margin-top:12px">
+      <input id="newDish" placeholder="Plato nuevo" style="flex:1">
+      <input id="newPrice" inputmode="decimal" placeholder="Precio" style="width:110px">
+      <button id="addDish">Agregar</button>
+    </div>
+    <h2>Pedidos de hoy</h2>
+    <div id="managerOrders"></div>
+  </section>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+let code = localStorage.getItem('flow_code') || '';
+let role = localStorage.getItem('flow_role') || '';
+let waiterName = localStorage.getItem('flow_name') || '';
+let state = { menu: [], orders: [], sales_today_cents: 0 };
+let cart = {}; // menu_id -> qty
+const money = (c) => '$' + (c / 100).toFixed(2);
+
+document.querySelectorAll('#login [data-role]').forEach((b) => {
+  b.onclick = () => {
+    role = b.dataset.role;
+    document.querySelectorAll('#login [data-role]').forEach((x) => x.classList.toggle('on', x === b));
+  };
+});
+if (code) $('code').value = code;
+if (waiterName) $('name').value = waiterName;
+
+async function api(path, opts = {}) {
+  const r = await fetch(path, { ...opts, headers: { 'Content-Type': 'application/json', 'x-flow-code': code, ...(opts.headers || {}) } });
+  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || r.status);
+  return r.json();
+}
+
+$('enter').onclick = async () => {
+  code = $('code').value.trim();
+  waiterName = $('name').value.trim();
+  if (!role) { $('loginError').textContent = 'Elige tu rol.'; return; }
+  try {
+    await api('/api/state');
+    localStorage.setItem('flow_code', code);
+    localStorage.setItem('flow_role', role);
+    localStorage.setItem('flow_name', waiterName);
+    start();
+  } catch (e) { $('loginError').textContent = 'Código incorrecto.'; }
+};
+
+async function refresh() {
+  state = await api('/api/state');
+  render();
+}
+
+function start() {
+  $('login').classList.add('hidden');
+  $('app').classList.remove('hidden');
+  $('roleLabel').textContent = role + (waiterName ? ' · ' + waiterName : '');
+  ['mesero', 'cocina', 'gerente'].forEach((r) => $('view-' + r).classList.toggle('hidden', r !== role));
+  refresh();
+  // En vivo: el servidor avisa cuando cambia algo
+  const es = new EventSource('/api/events?code=' + encodeURIComponent(code));
+  es.onmessage = () => refresh();
+  setInterval(render, 15000); // para que los colores por tiempo se actualicen
+}
+
+function minutesAgo(iso) { return Math.floor((Date.now() - new Date(iso)) / 60000); }
+function timeClass(o) {
+  if (!['nuevo', 'preparando'].includes(o.status)) return '';
+  const m = minutesAgo(o.created_at);
+  if (m >= 15) return 'rojo';
+  if (m >= 10) return 'amarillo';
+  return '';
+}
+function orderHtml(o, actions) {
+  const items = o.items.map((i) => `<div>${i.qty}× ${i.name}${i.note ? ' <span class="muted">(' + i.note + ')</span>' : ''}</div>`).join('');
+  return `<div class="card ${timeClass(o)}">
+    <div class="row" style="justify-content:space-between">
+      <span class="mesa">${o.table}</span>
+      <span class="muted">${o.status} · ${minutesAgo(o.created_at)} min${o.waiter ? ' · ' + o.waiter : ''}</span>
+    </div>${items}
+    <div class="muted">${money(o.total_cents)}</div>
+    <div class="row" style="margin-top:8px">${actions}</div></div>`;
+}
+window.setStatus = async (id, status) => { await api(`/api/orders/${id}/status`, { method: 'POST', body: JSON.stringify({ status }) }); refresh(); };
+
+function render() {
+  $('title').textContent = 'Flow · ' + (state.restaurant || '');
+  // Mesero: menú con cantidades
+  $('menuList').innerHTML = state.menu.map((d) => `
+    <div class="dish"><span>${d.name} <span class="muted">${money(d.price_cents)}</span></span>
+    <span class="qty"><button onclick="chg(${d.id},-1)">−</button> ${cart[d.id] || 0} <button onclick="chg(${d.id},1)">+</button></span></div>`).join('');
+  $('readyList').innerHTML = state.orders.filter((o) => o.status === 'listo')
+    .map((o) => orderHtml(o, `<button onclick="setStatus(${o.id},'entregado')">Entregado</button>`)).join('') || '<p class="muted">Nada listo todavía.</p>';
+  // Cocina
+  const active = state.orders.filter((o) => ['nuevo', 'preparando', 'listo'].includes(o.status));
+  $('kitchenList').innerHTML = active.map((o) => orderHtml(o,
+    o.status === 'nuevo' ? `<button onclick="setStatus(${o.id},'preparando')">Empezar</button>` :
+    o.status === 'preparando' ? `<button onclick="setStatus(${o.id},'listo')">Marcar listo</button>` : ''
+  )).join('') || '<p class="muted">Sin pedidos.</p>';
+  // Gerente
+  $('salesToday').textContent = money(state.sales_today_cents);
+  $('managerMenu').innerHTML = state.menu.map((d) => `
+    <div class="dish"><span>${d.name}</span><span class="row">
+      <input id="price-${d.id}" inputmode="decimal" value="${(d.price_cents / 100).toFixed(2)}" style="width:100px">
+      <button onclick="savePrice(${d.id})">Cambiar precio</button>
+      <button onclick="removeDish(${d.id})">Quitar</button></span></div>`).join('');
+  $('managerOrders').innerHTML = state.orders.slice().reverse().map((o) => orderHtml(o, '')).join('') || '<p class="muted">Sin pedidos hoy.</p>';
+}
+window.chg = (id, d) => { cart[id] = Math.max(0, (cart[id] || 0) + d); render(); };
+
+$('sendOrder').onclick = async () => {
+  const items = Object.entries(cart).filter(([, q]) => q > 0).map(([id, qty]) => ({ menu_id: Number(id), qty }));
+  if (!items.length) { alert('Elige al menos un plato.'); return; }
+  await api('/api/orders', { method: 'POST', body: JSON.stringify({ table: $('table').value.trim() || 'Mesa', waiter: waiterName, items }) });
+  cart = {}; $('table').value = '';
+  refresh();
+};
+$('addDish').onclick = async () => {
+  const name = $('newDish').value.trim();
+  const price = Math.round(parseFloat($('newPrice').value) * 100);
+  if (!name || !(price >= 0)) { alert('Escribe plato y precio.'); return; }
+  await api('/api/menu', { method: 'POST', body: JSON.stringify({ name, price_cents: price }) });
+  $('newDish').value = ''; $('newPrice').value = '';
+  refresh();
+};
+window.savePrice = async (id) => {
+  const price = Math.round(parseFloat($('price-' + id).value) * 100);
+  await api('/api/menu/' + id, { method: 'PUT', body: JSON.stringify({ price_cents: price }) });
+  refresh();
+};
+window.removeDish = async (id) => { await api('/api/menu/' + id, { method: 'DELETE' }); refresh(); };
+</script>
+</body>
+</html>
