@@ -290,7 +290,15 @@ function chartsHtml(){
 }
 function finanzasHtml(){
   const exps=state.expenses;
-  return `<section><h2>Ventas y costos del día</h2>${statsHtml()}</section>
+  const k=state.kpi;
+  const kpiHtml=k?`<section style="margin-top:20px"><div class="between"><h2>KPI · Google Sheets</h2></div>
+    <div class="stats" style="margin-top:12px">
+      <div class="stat"><p class="l">Total Sales</p><p class="v">${money(Math.round((k.totalSales||0)*100))}</p></div>
+      <div class="stat"><p class="l">Food Cost</p><p class="v">${money(Math.round((k.foodCost||0)*100))}</p></div>
+      <div class="stat"><p class="l">Labor</p><p class="v">${money(Math.round((k.labor||0)*100))}</p></div>
+      <div class="stat"><p class="l">Prime Cost</p><p class="v">${money(Math.round((k.primeCost||0)*100))}</p></div>
+    </div></section>`:'';
+  return `<section><h2>Ventas y costos del día</h2>${statsHtml()}</section>${kpiHtml}
   <section style="margin-top:20px">
     ${exps.length?`<div style="border-top:1px solid var(--border)">${exps.map(e=>`
       <div class="expense"><span style="flex:1;min-width:0">${CAT_LABEL[e.category]}${e.note?` <span class="muted">· ${esc(e.note)}</span>`:''}</span>
@@ -542,6 +550,11 @@ const TABS=[['finanzas','Finanzas'],['resumen','Resumen'],['pedidos','Pedidos'],
 window.renameRestaurant=async()=>{const name=prompt('Nombre del restaurante',state.restaurant||'');
   if(name===null)return;const clean=name.trim();if(!clean){alert('Escribe un nombre.');return;}
   await api('/api/restaurant',{method:'POST',body:JSON.stringify({name:clean})});refresh();};
+window.connectKpi=async()=>{const url=prompt('Pega el enlace de tu hoja KPI (Apps Script)','');
+  if(url===null)return;const clean=url.trim();if(!clean)return;
+  const r=await api('/api/kpi-url',{method:'POST',body:JSON.stringify({url:clean})}).catch(()=>null);
+  if(r&&r.ok)alert('KPI conectado.');else alert('Ese enlace no parece válido.');
+  refresh();};
 window.goTab=(t)=>{tab=t;render();window.scrollTo({top:0});};
 function render(){
   $('restName').textContent=state.restaurant||'';
@@ -555,6 +568,7 @@ function render(){
     </div>`;
     $('headerBtns').innerHTML=`
       <button class="ghost" onclick="renameRestaurant()">Nombre</button>
+      <button class="ghost" onclick="connectKpi()">KPI</button>
       <button class="ghost" onclick="showMenu=!showMenu;if(showMenu)tab='pedidos';render()">Menú</button>
       <button class="primary" onclick="tab='pedidos';render();document.getElementById('nuevo-pedido')?.scrollIntoView({behavior:'smooth'})">＋ Nuevo pedido</button>
       <button class="ghost" onclick="logout()">Salir</button>`;
